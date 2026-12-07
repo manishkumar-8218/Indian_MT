@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/mt-core",
+    "crates/mt-risk",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"

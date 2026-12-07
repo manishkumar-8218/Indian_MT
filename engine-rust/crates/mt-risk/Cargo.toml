@@ -1,0 +1,7 @@
+[package]
+name = "mt-risk"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mt-core = { path = "../mt-core" }
