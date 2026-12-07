@@ -79,6 +79,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return JSONResponse({"detail": "Indian MT sign-in required"}, status_code=401)
         return await call_next(request)
 
+    @app.middleware("http")
+    async def add_security_headers(request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        if request.url.scheme == "https":
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        return response
+
     for r in (
         auth.router,
         brokers.router,

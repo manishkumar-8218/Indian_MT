@@ -109,6 +109,19 @@ class SQLiteStateStore:
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS ai_usage_budget (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    monthly_limit_usd REAL NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS ai_usage_ledger (
+                    id TEXT PRIMARY KEY,
+                    model TEXT NOT NULL,
+                    input_tokens INTEGER NOT NULL DEFAULT 0,
+                    output_tokens INTEGER NOT NULL DEFAULT 0,
+                    cost_usd REAL NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS watchlists (
                     id TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
@@ -459,6 +472,32 @@ class SQLiteStateStore:
                 {"id": r["id"], "dag_id": r["dag_id"], "metrics": json.loads(r["metrics_json"]), "duration_ms": r["duration_ms"], "created_at": r["created_at"]}
                 for r in rows
             ]
+
+    def get_ai_usage_budget(self) -> dict[str, Any]:
+        month = datetime.now(timezone.utc).strftime("%Y-%m")
+        with self._conn() as con:
+            row = con.execute("SELECT monthly_limit_usd FROM ai_usage_budget WHERE id=1").fetchone()
+            spent = con.execute(
+                "SELECT COALESCE(SUM(cost_usd), 0) AS spent FROM ai_usage_ledger WHERE substr(created_at,1,7)=?",
+                (month,),
+            ).fetchone()["spent"]
+        limit = float(row["monthly_limit_usd"]) if row else 0.0
+        return {"month": month, "monthly_limit_usd": limit, "spent_usd": round(float(spent), 6), "remaining_usd": round(max(0.0, limit - float(spent)), 6) if limit > 0 else None, "enabled": limit > 0}
+
+    def set_ai_usage_budget(self, monthly_limit_usd: float) -> dict[str, Any]:
+        with self._conn() as con:
+            con.execute(
+                "INSERT INTO ai_usage_budget(id, monthly_limit_usd, updated_at) VALUES(1, ?, ?) ON CONFLICT(id) DO UPDATE SET monthly_limit_usd=excluded.monthly_limit_usd, updated_at=excluded.updated_at",
+                (monthly_limit_usd, _utc_now_iso()),
+            )
+        return self.get_ai_usage_budget()
+
+    def record_ai_usage(self, model: str, input_tokens: int, output_tokens: int, cost_usd: float) -> None:
+        with self._conn() as con:
+            con.execute(
+                "INSERT INTO ai_usage_ledger(id, model, input_tokens, output_tokens, cost_usd, created_at) VALUES(?,?,?,?,?,?)",
+                (uuid4().hex, model, input_tokens, output_tokens, cost_usd, _utc_now_iso()),
+            )
 
     def enqueue_ai_job(self, prompt: str, context: dict[str, Any] | None = None) -> str:
         jid = uuid4().hex[:12]
